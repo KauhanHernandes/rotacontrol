@@ -334,6 +334,7 @@ function CalculatorSection({ dailyRate: defaultDailyRate }: { dailyRate: number 
             <div className="bg-white rounded-lg p-3 border border-rose-300">
               <p className="text-2xl font-bold text-rose-700">-{formatBRL(loss)}</p>
               <p className="text-xs text-slate-500 mt-1">Perda vs meta {targetPercent}%</p>
+            </div>
           </div>
         </div>
       </div>
