@@ -970,7 +970,7 @@ function FortnightSection({
                 {formatBRL(r.net)}
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 divide-x divide-y sm:divide-y-0 divide-slate-100 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-x divide-y sm:divide-y-0 divide-slate-100 text-center">
               <div className="p-3">
                 <p className="text-xs text-slate-500">Rotas</p>
                 <p className="font-bold mt-1">{r.daysWorked}</p>
@@ -991,6 +991,10 @@ function FortnightSection({
               <div className="p-3">
                 <p className="text-xs text-slate-500">Bruto</p>
                 <p className="font-bold mt-1 text-emerald-600">{formatBRL(r.gross)}</p>
+              </div>
+              <div className="p-3">
+                <p className="text-xs text-slate-500">Ajudante</p>
+                <p className="font-bold mt-1 text-amber-600">{formatBRL(r.helper)}</p>
               </div>
               <div className="p-3 bg-slate-50">
                 <p className="text-xs text-slate-500">A receber</p>
