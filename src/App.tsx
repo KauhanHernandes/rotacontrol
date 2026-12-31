@@ -334,21 +334,7 @@ function CalculatorSection({ dailyRate: defaultDailyRate }: { dailyRate: number 
             <div className="bg-white rounded-lg p-3 border border-rose-300">
               <p className="text-2xl font-bold text-rose-700">-{formatBRL(loss)}</p>
               <p className="text-xs text-slate-500 mt-1">Perda vs meta {targetPercent}%</p>
-            </div>
           </div>
-        </div>
-
-        <div className="bg-slate-50 rounded-xl p-4">
-          <h3 className="font-semibold text-slate-700">Fórmula usada</h3>
-          <p className="text-sm text-slate-600 mt-2 font-mono">
-            Sucessos mínimos = ceil({totalPackages} × {targetPercent}%) = <strong>{minSuccessful}</strong>
-          </p>
-          <p className="text-sm text-slate-600 mt-1 font-mono">
-            Insucessos máximos = {totalPackages} − {minSuccessful} = <strong>{maxFailures}</strong>
-          </p>
-          <p className="text-xs text-slate-500 mt-3">
-            <em>Nota: ceil() arredonda para cima. Ex: 183 × 95% = 173.85 → 174 sucessos mínimos.</em>
-          </p>
         </div>
       </div>
     </div>
