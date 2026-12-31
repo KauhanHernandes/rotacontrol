@@ -577,27 +577,49 @@ export default function App() {
 
         <MonthNav month={month} onChange={setMonth} />
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 bg-white rounded-2xl border border-slate-200 p-1 shadow-sm">
-          {(
-            [
-              ['dias', 'Dias', <CalendarDays className="h-4 w-4" />],
-              ['quinzenas', 'Quinzenas', <CalendarRange className="h-4 w-4" />],
-              ['financeiro', 'Financeiro', <DollarSign className="h-4 w-4" />],
-              ['ajudante', 'Ajudante', <Users className="h-4 w-4" />],
-              ['calculadora', 'Calculadora', <Calculator className="h-4 w-4" />],
-            ] as [Tab, string, React.ReactNode][]
-          ).map(([key, label, icon]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-colors ${
-                tab === key ? 'bg-sky-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {icon}
-              {label}
-            </button>
-          ))}
+        <div className="relative bg-white rounded-2xl border border-slate-200 p-1 shadow-sm">
+          <div className="relative flex" role="tablist">
+            {/* Animated indicator */}
+            <div
+              className="absolute inset-y-1 bg-sky-600 rounded-xl shadow-lg transition-all duration-300 ease-out z-0"
+              style={{
+                width: tab === 'dias' ? '20%' :
+                       tab === 'quinzenas' ? '20%' :
+                       tab === 'financeiro' ? '20%' :
+                       tab === 'ajudante' ? '20%' : '20%',
+                transform: `translateX(${tab === 'dias' ? '0%' :
+                                    tab === 'quinzenas' ? '100%' :
+                                    tab === 'financeiro' ? '200%' :
+                                    tab === 'ajudante' ? '300%' : '400%'})`,
+              }}
+            />
+            {(
+              [
+                ['dias', 'Dias', <CalendarDays className="h-4 w-4" />],
+                ['quinzenas', 'Quinzenas', <CalendarRange className="h-4 w-4" />],
+                ['financeiro', 'Financeiro', <DollarSign className="h-4 w-4" />],
+                ['ajudante', 'Ajudante', <Users className="h-4 w-4" />],
+                ['calculadora', 'Calculadora', <Calculator className="h-4 w-4" />],
+              ] as [Tab, string, React.ReactNode][]
+            ).map(([key, label, icon]) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                role="tab"
+                aria-selected={tab === key}
+                className={`relative z-10 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-medium transition-all duration-200 flex-1 min-w-0 ${
+                  tab === key
+                    ? 'text-white'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  {icon}
+                  <span className="hidden sm:inline">{label}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {tab === 'dias' && (
