@@ -18,6 +18,9 @@ import {
   Pencil,
   X,
   Wallet,
+  Calculator,
+  Target,
+  AlertCircle,
 } from 'lucide-react';
 import { supabase, type WorkDay, type Expense, type HelperPayment } from '@/lib/supabase';
 import { computeStats, useRouteData, startKeepalive, type MonthStats } from '@/lib/data';
@@ -39,7 +42,7 @@ import {
   type HistoryBucket,
 } from '@/lib/business';
 
-type Tab = 'dias' | 'quinzenas' | 'financeiro' | 'ajudante';
+type Tab = 'dias' | 'quinzenas' | 'financeiro' | 'ajudante' | 'calculadora';
 
 const MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -214,6 +217,139 @@ function HelpToggle({
         >
           Não
         </button>
+      </div>
+    </div>
+  );
+}
+
+function CalculatorSection({ dailyRate: defaultDailyRate }: { dailyRate: number }) {
+  const [totalPackages, setTotalPackages] = useState(183);
+  const [targetPercent, setTargetPercent] = useState(95);
+  const [dailyRate, setDailyRate] = useState(defaultDailyRate);
+
+  // Cálculo exato: para ter >= 95%, preciso de ceil(totalPackages * 0.95) sucessos
+  const minSuccessful = Math.ceil(totalPackages * (targetPercent / 100));
+  const maxFailures = totalPackages - minSuccessful;
+  const actualPercent = totalPackages > 0 ? ((minSuccessful / totalPackages) * 100).toFixed(2) : '0.00';
+  const nextThresholdPercent = targetPercent === 95 ? 93 : 91;
+  const nextThresholdSuccessful = Math.ceil(totalPackages * (nextThresholdPercent / 100));
+  const nextThresholdFailures = totalPackages - nextThresholdSuccessful;
+  const valueAtTarget = Math.round(dailyRate * (targetPercent >= 95 ? 1.00 : targetPercent >= 93 ? 0.86 : targetPercent >= 91 ? 0.82 : 0));
+  const valueAtNext = Math.round(dailyRate * (nextThresholdPercent >= 95 ? 1.00 : nextThresholdPercent >= 93 ? 0.86 : nextThresholdPercent >= 91 ? 0.82 : 0));
+  const loss = valueAtTarget - valueAtNext;
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-sky-100 rounded-xl">
+            <Calculator className="h-5 w-5 text-sky-600" />
+          </div>
+          <div>
+            <h2 className="font-semibold">Calculadora de Meta (≥95%)</h2>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Calcule exatamente quantas entregas precisa para bater a meta e receber a diária integral.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <label className="block">
+            <span className="text-sm text-slate-600 font-medium">Valor da diária atual (R$)</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={dailyRate}
+              onChange={(e) => setDailyRate(Math.max(0, Number(e.target.value) || 0))}
+              placeholder="ex.: 90,00"
+              className={inputCls}
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm text-slate-600 font-medium">Total de pacotes da rota</span>
+            <input
+              type="number"
+              min="1"
+              value={totalPackages}
+              onChange={(e) => setTotalPackages(Math.max(1, Number(e.target.value) || 1))}
+              className={inputCls}
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm text-slate-600 font-medium">Meta de sucesso (%)</span>
+            <select value={targetPercent} onChange={(e) => setTargetPercent(Number(e.target.value))} className={inputCls}>
+              <option value={95}>95% (Diária cheia)</option>
+              <option value={93}>93-94% (≈86%)</option>
+              <option value={91}>91-92% (≈82%)</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="bg-emerald-50 rounded-xl border border-emerald-200 p-4">
+          <h3 className="font-semibold text-emerald-800 flex items-center gap-2">
+            <Target className="h-5 w-5" />
+            Para bater {targetPercent}% com {totalPackages} pacotes:
+          </h3>
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="bg-white rounded-lg p-3 border border-emerald-200">
+              <p className="text-3xl font-bold text-emerald-700">{minSuccessful}</p>
+              <p className="text-xs text-slate-500 mt-1">Entregas mínimas (sucessos)</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-rose-200">
+              <p className="text-3xl font-bold text-rose-700">{maxFailures}</p>
+              <p className="text-xs text-slate-500 mt-1">Máximo de insucessos permitidos</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-sky-200">
+              <p className="text-3xl font-bold text-sky-700">{actualPercent}%</p>
+              <p className="text-xs text-slate-500 mt-1">Percentual real atingido</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-amber-200">
+              <p className="text-3xl font-bold text-amber-700">{formatBRL(valueAtTarget)}</p>
+              <p className="text-xs text-slate-500 mt-1">Valor estimado a receber</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
+          <h3 className="font-semibold text-amber-800 flex items-center gap-2">
+            <AlertCircle className="h-5 w-5" />
+            Se ficar em {nextThresholdPercent}% (próxima faixa):
+          </h3>
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="bg-white rounded-lg p-3 border border-emerald-200">
+              <p className="text-2xl font-bold text-emerald-700">{nextThresholdSuccessful}</p>
+              <p className="text-xs text-slate-500 mt-1">Entregas mínimas</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-rose-200">
+              <p className="text-2xl font-bold text-rose-700">{nextThresholdFailures}</p>
+              <p className="text-xs text-slate-500 mt-1">Insucessos permitidos</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-sky-200">
+              <p className="text-2xl font-bold text-sky-700">{formatBRL(valueAtNext)}</p>
+              <p className="text-xs text-slate-500 mt-1">Valor estimado</p>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-rose-300">
+              <p className="text-2xl font-bold text-rose-700">-{formatBRL(loss)}</p>
+              <p className="text-xs text-slate-500 mt-1">Perda vs meta {targetPercent}%</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-slate-50 rounded-xl p-4">
+          <h3 className="font-semibold text-slate-700">Fórmula usada</h3>
+          <p className="text-sm text-slate-600 mt-2 font-mono">
+            Sucessos mínimos = ceil({totalPackages} × {targetPercent}%) = <strong>{minSuccessful}</strong>
+          </p>
+          <p className="text-sm text-slate-600 mt-1 font-mono">
+            Insucessos máximos = {totalPackages} − {minSuccessful} = <strong>{maxFailures}</strong>
+          </p>
+          <p className="text-xs text-slate-500 mt-3">
+            <em>Nota: ceil() arredonda para cima. Ex: 183 × 95% = 173.85 → 174 sucessos mínimos.</em>
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -454,13 +590,14 @@ export default function App() {
 
         <MonthNav month={month} onChange={setMonth} />
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-white rounded-2xl border border-slate-200 p-1 shadow-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 bg-white rounded-2xl border border-slate-200 p-1 shadow-sm">
           {(
             [
               ['dias', 'Dias', <CalendarDays className="h-4 w-4" />],
               ['quinzenas', 'Quinzenas', <CalendarRange className="h-4 w-4" />],
               ['financeiro', 'Financeiro', <DollarSign className="h-4 w-4" />],
               ['ajudante', 'Ajudante', <Users className="h-4 w-4" />],
+              ['calculadora', 'Calculadora', <Calculator className="h-4 w-4" />],
             ] as [Tab, string, React.ReactNode][]
           ).map(([key, label, icon]) => (
             <button
@@ -510,6 +647,9 @@ export default function App() {
             onDelete={deleteHelperPayment}
             onEdit={setEditingPayment}
           />
+        )}
+        {tab === 'calculadora' && (
+          <CalculatorSection dailyRate={DEFAULT_DAILY_RATE} />
         )}
       </main>
 
