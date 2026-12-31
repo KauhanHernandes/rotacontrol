@@ -1,0 +1,4 @@
+project_id = "controle-rotas-mei"
+
+[functions.keepalive]
+verify_jwt = false
