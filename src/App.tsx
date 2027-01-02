@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
   Truck,
   DollarSign,
@@ -21,6 +21,7 @@ import {
   Calculator,
   Target,
   AlertCircle,
+  Download,
 } from 'lucide-react';
 import { supabase, type WorkDay, type Expense, type HelperPayment } from '@/lib/supabase';
 import { computeStats, useRouteData, startKeepalive, type MonthStats } from '@/lib/data';
@@ -40,6 +41,11 @@ import {
   projectFortnight,
   getEstimateTiers,
   type HistoryBucket,
+  getFortnightPaymentStatus,
+  setFortnightPaymentStatus,
+  getAllFortnightPayments,
+  type FortnightPaymentInfo,
+  type FortnightPaymentStatus,
 } from '@/lib/business';
 
 type Tab = 'dias' | 'quinzenas' | 'financeiro' | 'ajudante' | 'calculadora';
@@ -296,7 +302,7 @@ function CalculatorSection({ dailyRate: defaultDailyRate }: { dailyRate: number 
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div className="bg-white rounded-lg p-3 border border-emerald-200">
               <p className="text-3xl font-bold text-emerald-700">{minSuccessful}</p>
-              <p className="text-xs text-slate-500 mt-1">Entregas mínimas (sucessos)</p>
+              <p className="text-xs text-slate-500 mt-1">Entregas mÃ­nimas (sucessos)</p>
             </div>
             <div className="bg-white rounded-lg p-3 border border-rose-200">
               <p className="text-3xl font-bold text-rose-700">{maxFailures}</p>
@@ -321,7 +327,7 @@ function CalculatorSection({ dailyRate: defaultDailyRate }: { dailyRate: number 
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div className="bg-white rounded-lg p-3 border border-emerald-200">
               <p className="text-2xl font-bold text-emerald-700">{nextThresholdSuccessful}</p>
-              <p className="text-xs text-slate-500 mt-1">Entregas mínimas</p>
+              <p className="text-xs text-slate-500 mt-1">Entregas mÃ­nimas</p>
             </div>
             <div className="bg-white rounded-lg p-3 border border-rose-200">
               <p className="text-2xl font-bold text-rose-700">{nextThresholdFailures}</p>
@@ -583,22 +589,16 @@ export default function App() {
             <div
               className="absolute inset-y-1 bg-sky-600 rounded-xl shadow-lg transition-all duration-300 ease-out z-0"
               style={{
-                width: tab === 'dias' ? '20%' :
-                       tab === 'quinzenas' ? '20%' :
-                       tab === 'financeiro' ? '20%' :
-                       tab === 'ajudante' ? '20%' : '20%',
+                width: '33.33%',
                 transform: `translateX(${tab === 'dias' ? '0%' :
                                     tab === 'quinzenas' ? '100%' :
-                                    tab === 'financeiro' ? '200%' :
-                                    tab === 'ajudante' ? '300%' : '400%'})`,
+                                    '200%'})`,
               }}
             />
             {(
               [
                 ['dias', 'Dias', <CalendarDays className="h-4 w-4" />],
                 ['quinzenas', 'Quinzenas', <CalendarRange className="h-4 w-4" />],
-                ['financeiro', 'Financeiro', <DollarSign className="h-4 w-4" />],
-                ['ajudante', 'Ajudante', <Users className="h-4 w-4" />],
                 ['calculadora', 'Calculadora', <Calculator className="h-4 w-4" />],
               ] as [Tab, string, React.ReactNode][]
             ).map(([key, label, icon]) => (
@@ -634,7 +634,15 @@ export default function App() {
           />
         )}
         {tab === 'quinzenas' && (
-          <FortnightSection workDays={workDays} expenses={expenses} month={month} />
+          <FortnightSection
+            workDays={workDays}
+            expenses={expenses}
+            month={month}
+            onEditWorkDay={setEditingDay}
+            onDeleteWorkDay={deleteWorkDay}
+            onEditExpense={setEditingExpense}
+            onDeleteExpense={deleteExpense}
+          />
         )}
         {tab === 'financeiro' && (
           <FinanceSection
@@ -1035,13 +1043,30 @@ function FortnightSection({
   workDays,
   expenses,
   month,
+  onEditWorkDay,
+  onDeleteWorkDay,
+  onEditExpense,
+  onDeleteExpense,
 }: {
   workDays: WorkDay[];
   expenses: Expense[];
   month: string;
+  onEditWorkDay: (day: WorkDay) => void;
+  onDeleteWorkDay: (id: string) => void;
+  onEditExpense: (expense: Expense) => void;
+  onDeleteExpense: (id: string) => void;
 }) {
   const periods = useMemo(() => fortnightsForMonth(month), [month]);
   const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null);
+  const [paymentStatuses, setPaymentStatuses] = useState<Record<string, FortnightPaymentStatus>>({});
+
+  // Load payment statuses on mount
+  useEffect(() => {
+    const stored = getAllFortnightPayments();
+    const statusMap: Record<string, FortnightPaymentStatus> = {};
+    stored.forEach(p => { statusMap[p.periodKey] = p.status; });
+    setPaymentStatuses(statusMap);
+  }, [month]);
 
   const rows = periods.map((p) => {
     const days = workDays.filter((d) => inFortnight(d.work_date, p));
@@ -1064,6 +1089,7 @@ function FortnightSection({
     return {
       period: p,
       days,
+      expenseItems: exs,
       daysWorked: days.length,
       helperDays: days.filter((d) => d.with_helper).length,
       gross,
@@ -1080,17 +1106,136 @@ function FortnightSection({
     };
   });
 
+  const handleStatusChange = (periodKey: string, newStatus: FortnightPaymentStatus) => {
+    setPaymentStatuses(prev => ({ ...prev, [periodKey]: newStatus }));
+    setFortnightPaymentStatus(periodKey, newStatus);
+  };
+
+  const handleExportSingleFortnight = (r: typeof rows[0]) => {
+    const monthLabel = month.split('-').map((v, i) => i === 0 ? v : ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][Number(v)-1]).join(' ');
+
+    import('./calculator/pdfExport').then(({ exportSingleFortnightPDF }) => {
+      exportSingleFortnightPDF({
+        period: r.period,
+        monthLabel,
+        daysWorked: r.daysWorked,
+        totalPackages: r.totalPackages,
+        successful: r.successful,
+        failures: r.failures,
+        successRate: r.successRate,
+        gross: r.gross,
+        helper: r.helper,
+        extraIncome: r.extra,
+        expenses: r.expenses,
+        net: r.net,
+        kmTotal: r.totalKm,
+        kmExcess: r.excessKm,
+        paymentStatus: paymentStatuses[r.period.key] || 'pendente',
+        workDays: r.days.map(d => ({
+          id: d.id,
+          work_date: d.work_date,
+          route_number: d.route_number,
+          total_packages: d.total_packages,
+          successful_deliveries: d.successful_deliveries,
+          my_earning: d.my_earning,
+          total_km: d.total_km,
+          excess_km: d.excess_km,
+          with_helper: d.with_helper,
+          helper_amount: d.helper_amount,
+        })),
+        expenseItems: r.expenseItems.map(e => ({
+          id: e.id,
+          expense_date: e.expense_date,
+          description: e.description,
+          category: e.category,
+          kind: e.kind,
+          amount: e.amount,
+        })),
+      });
+    });
+  };
+
+  const handleExportPDF = () => {
+    const monthLabel = month.split('-').map((v, i) => i === 0 ? v : ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][Number(v)-1]).join(' ');
+
+    const data = {
+      month,
+      monthLabel,
+      periods: rows.map(r => ({
+        period: r.period,
+        daysWorked: r.daysWorked,
+        totalPackages: r.totalPackages,
+        successful: r.successful,
+        failures: r.failures,
+        successRate: r.successRate,
+        gross: r.gross,
+        helper: r.helper,
+        extraIncome: r.extra,
+        expenses: r.expenses,
+        net: r.net,
+        kmTotal: r.totalKm,
+        kmExcess: r.excessKm,
+        paymentStatus: paymentStatuses[r.period.key] || 'pendente',
+      })),
+      totals: {
+        daysWorked: rows.reduce((s, r) => s + r.daysWorked, 0),
+        totalPackages: rows.reduce((s, r) => s + r.totalPackages, 0),
+        successful: rows.reduce((s, r) => s + r.successful, 0),
+        failures: rows.reduce((s, r) => s + r.failures, 0),
+        gross: rows.reduce((s, r) => s + r.gross, 0),
+        helper: rows.reduce((s, r) => s + r.helper, 0),
+        extraIncome: rows.reduce((s, r) => s + r.extra, 0),
+        expenses: rows.reduce((s, r) => s + r.expenses, 0),
+        net: rows.reduce((s, r) => s + r.net, 0),
+      },
+    };
+
+    // Dynamic import to avoid SSR issues
+    import('./calculator/pdfExport').then(({ exportFortnightReportPDF }) => {
+      exportFortnightReportPDF(data);
+    });
+  };
+
+  const statusColors: Record<FortnightPaymentStatus, string> = {
+    paga: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    pendente: 'bg-amber-100 text-amber-700 border-amber-200',
+    nao_paga: 'bg-rose-100 text-rose-700 border-rose-200',
+  };
+
+  const statusLabels: Record<FortnightPaymentStatus, string> = {
+    paga: 'Paga',
+    pendente: 'Pendente',
+    nao_paga: 'Não paga',
+  };
+
+  const statusIcons: Record<FortnightPaymentStatus, React.ReactNode> = {
+    paga: <CheckCircle2 className="h-3.5 w-3.5" />,
+    pendente: <Circle className="h-3.5 w-3.5" />,
+    nao_paga: <X className="h-3.5 w-3.5" />,
+  };
+
   return (
+
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <div className="flex items-start gap-3">
-          <div className="p-2 bg-indigo-100 rounded-xl">
-            <Wallet className="h-5 w-5 text-indigo-600" />
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-indigo-100 rounded-xl">
+              <Wallet className="h-5 w-5 text-indigo-600" />
+            </div>
+            <div className="text-sm text-slate-600">
+              <p className="font-semibold text-slate-900">Fechamento por quinzena</p>
+              <p className="mt-1">Dias 11 ao 25: recebe no dia 30. Dias 26 ao 10: recebe no dia 15.</p>
+            </div>
           </div>
-          <div className="text-sm text-slate-600">
-            <p className="font-semibold text-slate-900">Fechamento por quinzena</p>
-            <p className="mt-1">Dias 11 ao 25: recebe no dia 30. Dias 26 ao 10: recebe no dia 15.</p>
-          </div>
+          <button
+            onClick={handleExportPDF}
+            className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 transition-colors text-sm font-medium self-end"
+            title="Exportar relatório em PDF"
+          >
+            <Download className="h-4 w-4" />
+            <span className="hidden sm:inline">Exportar PDF</span>
+          </button>
         </div>
       </div>
 
@@ -1102,23 +1247,43 @@ function FortnightSection({
             : until === 0
               ? 'pagamento é hoje'
               : `recebe em ${until} dia${until !== 1 ? 's' : ''}`;
-        return (
-          <div key={r.period.key} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <p className="font-semibold">Quinzena {r.period.rangeLabel}</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pagamento: {formatDateBR(r.period.payDateISO)} · {payLabel}
-                </p>
-              </div>
-              <span
-                className={`text-xs font-semibold rounded-full px-2.5 py-1 ${
-                  until < 0 ? 'bg-slate-100 text-slate-500' : 'bg-indigo-50 text-indigo-700'
-                }`}
-              >
-                {formatBRL(r.net)}
-              </span>
-            </div>
+        const currentStatus = paymentStatuses[r.period.key] || 'pendente';
+
+            return (
+              <div key={r.period.key} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <p className="font-semibold">Quinzena {r.period.rangeLabel}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Pagamento: {formatDateBR(r.period.payDateISO)} · {payLabel}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <select
+                      value={currentStatus}
+                      onChange={(e) => handleStatusChange(r.period.key, e.target.value as FortnightPaymentStatus)}
+                      className={`text-xs font-semibold rounded-full px-2.5 py-1 border ${statusColors[currentStatus]}`}
+                    >
+                      <option value="paga">Paga</option>
+                      <option value="pendente">Pendente</option>
+                      <option value="nao_paga">Não paga</option>
+                    </select>
+                    <span
+                      className={`text-xs font-semibold rounded-full px-2.5 py-1 ${
+                        until < 0 ? 'bg-slate-100 text-slate-500' : 'bg-indigo-50 text-indigo-700'
+                      }`}
+                    >
+                      {formatBRL(r.net)}
+                    </span>
+                    <button
+                      onClick={() => handleExportSingleFortnight(r)}
+                      className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 transition-colors"
+                      title="Exportar esta quinzena em PDF"
+                    >
+                      <Download className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-x divide-y sm:divide-y-0 divide-slate-100 text-center">
               <div className="p-3">
                 <p className="text-xs text-slate-500">Rotas</p>
@@ -1158,38 +1323,133 @@ function FortnightSection({
               {expandedPeriod === r.period.key ? 'Ocultar detalhes das rotas' : 'Ver detalhes das rotas'}
             </button>
             {expandedPeriod === r.period.key && (
-              <div className="border-t border-slate-100 overflow-x-auto">
+              <div className="border-t border-slate-100">
+                {/* Rotas */}
+                <div className="p-4 bg-slate-50 border-b border-slate-100">
+                  <h4 className="font-semibold text-slate-700 flex items-center gap-2">
+                    <CalendarDays className="h-4 w-4" />
+                    Rotas desta quinzena
+                  </h4>
+                </div>
                 {r.days.length === 0 ? (
                   <p className="p-5 text-center text-sm text-slate-400">Nenhuma rota registrada nesta quinzena.</p>
                 ) : (
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
-                      <tr>
-                        <th className="text-left px-4 py-3 font-medium">Data</th>
-                        <th className="text-left px-4 py-3 font-medium">Rota</th>
-                        <th className="text-right px-4 py-3 font-medium">Pacotes</th>
-                        <th className="text-right px-4 py-3 font-medium">Sucesso</th>
-                        <th className="text-right px-4 py-3 font-medium">Valor</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {r.days.map((d) => (
-                        <tr key={d.id} className="hover:bg-slate-50">
-                          <td className="px-4 py-3 font-medium">{formatDateBR(d.work_date)}</td>
-                          <td className="px-4 py-3 text-slate-600">{d.route_number || '—'}</td>
-                          <td className="px-4 py-3 text-right">{d.total_packages || '—'}</td>
-                          <td className="px-4 py-3 text-right">
-                            {d.total_packages ? (
-                              <span className="text-emerald-600 font-medium">
-                                {d.successful_deliveries} ({successPercent(d.total_packages, d.successful_deliveries)}%)
-                              </span>
-                            ) : '—'}
-                          </td>
-                          <td className="px-4 py-3 text-right font-semibold">{formatBRL(Number(d.my_earning))}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
+                        <tr>
+                          <th className="text-left px-4 py-3 font-medium">Data</th>
+                          <th className="text-left px-4 py-3 font-medium">Rota</th>
+                          <th className="text-right px-4 py-3 font-medium">Pacotes</th>
+                          <th className="text-right px-4 py-3 font-medium">Sucesso</th>
+                          <th className="text-right px-4 py-3 font-medium">Valor</th>
+                          <th className="text-center px-4 py-3 font-medium">Ações</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {r.days.map((d) => (
+                          <tr key={d.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 font-medium">{formatDateBR(d.work_date)}</td>
+                            <td className="px-4 py-3 text-slate-600">{d.route_number || '—'}</td>
+                            <td className="px-4 py-3 text-right">{d.total_packages || '—'}</td>
+                            <td className="px-4 py-3 text-right">
+                              {d.total_packages ? (
+                                <span className="text-emerald-600 font-medium">
+                                  {d.successful_deliveries} ({successPercent(d.total_packages, d.successful_deliveries)}%)
+                                </span>
+                              ) : '—'}
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold">{formatBRL(Number(d.my_earning))}</td>
+                            <td className="px-4 py-3 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  onClick={() => onEditWorkDay(d)}
+                                  className="p-1.5 text-sky-600 hover:bg-sky-100 rounded transition-colors"
+                                  title="Editar rota"
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                                <button
+                                  onClick={() => onDeleteWorkDay(d.id)}
+                                  className="p-1.5 text-rose-600 hover:bg-rose-100 rounded transition-colors"
+                                  title="Excluir rota"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Despesas/Receitas */}
+                <div className="p-4 bg-slate-50 border-t border-slate-100">
+                  <h4 className="font-semibold text-slate-700 flex items-center gap-2">
+                    <Receipt className="h-4 w-4" />
+                    Despesas e Receitas
+                  </h4>
+                </div>
+                {r.expenseItems.length === 0 ? (
+                  <p className="p-5 text-center text-sm text-slate-400">Nenhuma despesa ou receita registrada nesta quinzena.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
+                        <tr>
+                          <th className="text-left px-4 py-3 font-medium">Data</th>
+                          <th className="text-left px-4 py-3 font-medium">Descrição</th>
+                          <th className="text-left px-4 py-3 font-medium">Categoria</th>
+                          <th className="text-center px-4 py-3 font-medium">Tipo</th>
+                          <th className="text-right px-4 py-3 font-medium">Valor</th>
+                          <th className="text-center px-4 py-3 font-medium">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {r.expenseItems.map((e: Expense) => (
+                          <tr key={e.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3 font-medium">{formatDateBR(e.expense_date)}</td>
+                            <td className="px-4 py-3 text-slate-600">{e.description}</td>
+                            <td className="px-4 py-3">
+                              <span className="text-xs px-2 py-1 rounded-full bg-slate-100 text-slate-600">
+                                {CATEGORY_LABELS[e.category] || e.category}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span className={`text-xs font-medium px-2 py-1 rounded-full ${
+                                e.kind === 'receita' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                              }`}>
+                                {e.kind === 'receita' ? '+' : 'âˆ’'} {e.kind}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold">
+                              {e.kind === 'receita' ? '+' : 'âˆ’'}{formatBRL(Number(e.amount))}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  onClick={() => onEditExpense(e)}
+                                  className="p-1.5 text-sky-600 hover:bg-sky-100 rounded transition-colors"
+                                  title="Editar despesa/receita"
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                                <button
+                                  onClick={() => onDeleteExpense(e.id)}
+                                  className="p-1.5 text-rose-600 hover:bg-rose-100 rounded transition-colors"
+                                  title="Excluir despesa/receita"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
             )}
@@ -1780,3 +2040,5 @@ function HelperSection({
     </div>
   );
 }
+
+

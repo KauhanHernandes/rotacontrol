@@ -17,8 +17,11 @@
     /* Path alias — depth-invariant imports for src (@/foo === src/foo from any file) */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
+
+    /* Silence TS 6.0+ deprecation warnings */
+    "ignoreDeprecations": "6.0",
 
     /* Linting */
     "strict": true,

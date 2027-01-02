@@ -58,7 +58,6 @@ function daysInMonth(y: number, m: number) {
 // Quinzenas de fechamento: 11–25 (recebe dia 30) e 26–10 (recebe dia 15)
 export function fortnightsForMonth(ym: string): FortnightPeriod[] {
   const [y, m] = ym.split('-').map(Number);
-  const payDay = (yy: number, mm: number) => Math.min(30, daysInMonth(yy, mm));
   const prevM = m === 1 ? 12 : m - 1;
   const prevY = m === 1 ? y - 1 : y;
   const nextM = m === 12 ? 1 : m + 1;
@@ -66,24 +65,27 @@ export function fortnightsForMonth(ym: string): FortnightPeriod[] {
 
   return [
     {
+      // q0: 26 do mês anterior a 10 do mês atual → recebe dia 15 do mês atual
       key: `${ym}-q0`,
       startISO: mkISO(prevY, prevM, 26),
       endISO: mkISO(y, m, 10),
-      payDateISO: mkISO(y, m, payDay(y, m)),
+      payDateISO: mkISO(y, m, 15),
       rangeLabel: `26/${pad2(prevM)} – 10/${pad2(m)}`,
     },
     {
+      // q1: 11 a 25 do mês atual → recebe dia 30 do mês atual
       key: `${ym}-q1`,
       startISO: mkISO(y, m, 11),
       endISO: mkISO(y, m, 25),
-      payDateISO: mkISO(y, m, payDay(y, m)),
+      payDateISO: mkISO(y, m, 30),
       rangeLabel: `11 – 25/${pad2(m)}`,
     },
     {
+      // q2: 26 do mês atual a 10 do próximo mês → recebe dia 15 do próximo mês
       key: `${ym}-q2`,
       startISO: mkISO(y, m, 26),
       endISO: mkISO(nextY, nextM, 10),
-      payDateISO: mkISO(nextY, nextM, payDay(nextY, nextM)),
+      payDateISO: mkISO(nextY, nextM, 15),
       rangeLabel: `26/${pad2(m)} – 10/${pad2(nextM)}`,
     },
   ];
@@ -216,6 +218,63 @@ export function estimateForDay(
     tierColor: tier.color,
     dailyRate
   };
+}
+
+// Status de pagamento da quinzena
+export type FortnightPaymentStatus = 'paga' | 'pendente' | 'nao_paga';
+
+export interface FortnightPaymentInfo {
+  periodKey: string;
+  status: FortnightPaymentStatus;
+  paidDate?: string;
+  notes?: string;
+}
+
+// Chave do localStorage para persistir status de pagamento das quinzenas
+const FORTNIGHT_PAYMENT_STORAGE_KEY = 'fortnight_payment_status';
+
+function getStoredFortnightPayments(): FortnightPaymentInfo[] {
+  try {
+    const stored = localStorage.getItem(FORTNIGHT_PAYMENT_STORAGE_KEY);
+    return stored ? JSON.parse(stored) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFortnightPayments(payments: FortnightPaymentInfo[]): void {
+  try {
+    localStorage.setItem(FORTNIGHT_PAYMENT_STORAGE_KEY, JSON.stringify(payments));
+  } catch {
+    // Silencioso
+  }
+}
+
+export function getFortnightPaymentStatus(periodKey: string): FortnightPaymentStatus {
+  const payments = getStoredFortnightPayments();
+  const found = payments.find(p => p.periodKey === periodKey);
+  return found?.status || 'pendente';
+}
+
+export function setFortnightPaymentStatus(periodKey: string, status: FortnightPaymentStatus, notes?: string): void {
+  const payments = getStoredFortnightPayments();
+  const existingIndex = payments.findIndex(p => p.periodKey === periodKey);
+  const paymentInfo: FortnightPaymentInfo = {
+    periodKey,
+    status,
+    paidDate: status === 'paga' ? new Date().toISOString().split('T')[0] : undefined,
+    notes,
+  };
+  if (existingIndex >= 0) {
+    payments[existingIndex] = paymentInfo;
+  } else {
+    payments.push(paymentInfo);
+  }
+  saveFortnightPayments(payments);
+}
+
+export function getAllFortnightPayments(): FortnightPaymentInfo[] {
+  return getStoredFortnightPayments();
 }
 
 // Calcula previsão de quinzena baseada nas rotas registradas
